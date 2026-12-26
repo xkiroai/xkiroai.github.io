@@ -1,17 +1,26 @@
 import json
+import os
 import urllib.error
 import urllib.request
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM_URL = "https://api.xkiro.com/v1/chat/completions"
-PORT = 8000
+PORT = int(os.environ.get("PORT", 8000))
+# Reads the key from Render's Environment Variables
+API_KEY = os.environ.get("XKIRO_API_KEY", "")
 
 
-class ProxyHandler(SimpleHTTPRequestHandler):
+class ProxyHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self._cors_headers()
         self.end_headers()
+
+    def do_GET(self):
+        self.send_response(200)
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(b"xKiro proxy is running.")
 
     def do_POST(self):
         if self.path != "/v1/chat/completions":
@@ -21,17 +30,17 @@ class ProxyHandler(SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
 
+        auth_header = f"Bearer {API_KEY}" if API_KEY else self.headers.get("Authorization", "")
         headers = {
             "Content-Type": "application/json",
-            "Authorization": self.headers.get("Authorization", ""),
+            "Authorization": auth_header,
         }
         req = urllib.request.Request(UPSTREAM_URL, data=body, headers=headers, method="POST")
 
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 self.send_response(resp.status)
-                content_type = resp.headers.get("Content-Type", "text/event-stream")
-                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Type", resp.headers.get("Content-Type", "text/event-stream"))
                 self.send_header("Cache-Control", "no-cache")
                 self._cors_headers()
                 self.end_headers()
@@ -63,6 +72,6 @@ class ProxyHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), ProxyHandler)
-    print(f"[+] Serving on http://localhost:{PORT}/index-v2.html")
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), ProxyHandler)
+    print(f"[+] Proxy running on port {PORT}")
     server.serve_forever()
