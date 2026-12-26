@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>xKiro Chat — Qwen 3.8 & Hugging Face</title>
+  <title>xKiro Chat — Qwen 3.8</title>
   <style>
     :root {
       --bg-sidebar: #171717;
@@ -17,7 +17,6 @@
       --text-muted: #8e8e8e;
       --border-color: #383838;
       --accent: #10a37f;
-      --accent-hf: #ffd21e;
       --danger: #ef4444;
     }
 
@@ -140,28 +139,6 @@
       flex-direction: column;
       gap: 8px;
       font-size: 12.5px;
-    }
-
-    .hf-link {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      text-decoration: none;
-      color: var(--text-primary);
-      background: #242424;
-      border: 1px solid var(--border-color);
-      border-radius: 8px;
-      padding: 8px 10px;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .hf-link:hover {
-      background: var(--bg-hover);
-      border-color: var(--accent-hf);
-    }
-
-    .hf-badge {
-      font-size: 16px;
     }
 
     .api-status {
@@ -374,6 +351,40 @@
       font-size: 13.5px;
     }
 
+    .generated-img-wrap {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 480px;
+    }
+
+    .generated-img-wrap img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      background: #171717;
+      display: block;
+    }
+
+    .img-caption {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .img-caption a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .img-caption a:hover {
+      text-decoration: underline;
+    }
+
     .code-block {
       background: var(--bg-code);
       border: 1px solid var(--border-color);
@@ -422,9 +433,10 @@
       color: #f87171;
       background: rgba(239, 68, 68, 0.1);
       border: 1px solid rgba(239, 68, 68, 0.3);
-      padding: 8px 12px;
+      padding: 10px 12px;
       border-radius: 8px;
       font-size: 13.5px;
+      line-height: 1.5;
     }
 
     /* Input Area */
@@ -521,13 +533,9 @@
       </div>
       <div class="chat-list" id="chatList"></div>
       <div class="sidebar-footer">
-        <a class="hf-link" href="https://huggingface.co/Qwen" target="_blank" rel="noopener noreferrer">
-          <span class="hf-badge">🤗</span>
-          <span>Hugging Face · Qwen Hub</span>
-        </a>
         <div class="api-status">
           <span class="dot"></span>
-          <span>xKiro API Connected</span>
+          <span>xKiro API Ready</span>
         </div>
       </div>
     </aside>
@@ -553,12 +561,12 @@
           <textarea
             id="promptInput"
             rows="1"
-            placeholder="Message Qwen 3.8..."
+            placeholder="Message Qwen 3.8 or ask for a photo..."
           ></textarea>
           <button class="send-btn" id="sendBtn" title="Send">↑</button>
         </div>
         <div class="disclaimer">
-          Powered by xKiro API (<code>api.xkiro.com/v1</code>) · Qwen 3.8 &amp; Hugging Face Hub link
+          Powered by xKiro API (<code>api.xkiro.com/v1</code>) · Ask for a photo anytime to generate one
         </div>
       </footer>
     </main>
@@ -694,6 +702,51 @@
       });
     };
 
+    // Detect when the user is asking for a photo / image
+    function extractImagePrompt(text) {
+      const lower = text.trim().toLowerCase();
+      const triggers = [
+        /^\/(?:image|img|photo|draw|gen|imagine)\s+(.+)/i,
+        /^(?:make|generate|create|draw|show|give)\s+(?:me\s+)?(?:a|an)?\s*(?:photo|picture|image|pic|drawing|art|illustration)\s+(?:of\s+)?(.+)/i,
+        /^(?:photo|picture|image|pic)\s+(?:of\s+)?(.+)/i
+      ];
+      for (const regex of triggers) {
+        const match = text.trim().match(regex);
+        if (match && match[1]) {
+          return match[1].trim();
+        }
+      }
+      if (
+        (lower.includes("photo of") ||
+          lower.includes("picture of") ||
+          lower.includes("image of") ||
+          lower.includes("make a photo") ||
+          lower.includes("generate a photo") ||
+          lower.includes("generate an image") ||
+          lower.includes("make me a photo")) &&
+        lower.length < 200
+      ) {
+        return text
+          .replace(/^(please\s+)?(can you\s+)?(make|generate|create|draw|show|give)\s+(me\s+)?(a|an)?\s*(photo|picture|image|pic)\s*(of\s+)?/i, "")
+          .trim() || text.trim();
+      }
+      return null;
+    }
+
+    function renderImageHTML(prompt, url) {
+      const safePrompt = escapeHtml(prompt);
+      const safeUrl = escapeHtml(url);
+      return `
+        <div class="generated-img-wrap">
+          <img src="${safeUrl}" alt="${safePrompt}" loading="lazy" />
+          <div class="img-caption">
+            <span>Generated: ${safePrompt}</span>
+            <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Open full</a>
+          </div>
+        </div>
+      `;
+    }
+
     function renderMessages() {
       const chat = getActiveChat();
       messagesEl.innerHTML = "";
@@ -704,8 +757,8 @@
             <h1>What can I help with?</h1>
             <p>Chatting with <strong>${escapeHtml(modelSelect.value)}</strong></p>
             <div class="quick-prompts">
+              <div class="quick-card" data-prompt="make a photo of a cute cyberpunk cat in neon lights">Make a photo of a cyberpunk cat</div>
               <div class="quick-card" data-prompt="Write a Python Discord bot command that pings the server.">Write a Python Discord bot command</div>
-              <div class="quick-card" data-prompt="Explain how Qwen 3.8 compares to older models.">About Qwen 3.8 models</div>
               <div class="quick-card" data-prompt="Give me 3 cool ideas for a Roblox Studio script.">Roblox Studio script ideas</div>
             </div>
           </div>
@@ -720,12 +773,16 @@
       }
 
       chat.messages.forEach((msg) => {
-        appendMessageDOM(msg.role, msg.content);
+        if (msg.type === "image") {
+          appendMessageDOM("assistant", "", false, renderImageHTML(msg.prompt, msg.url));
+        } else {
+          appendMessageDOM(msg.role, msg.content);
+        }
       });
       scrollToBottom();
     }
 
-    function appendMessageDOM(role, content, isError = false) {
+    function appendMessageDOM(role, content, isError = false, rawHtml = null) {
       const row = document.createElement("div");
       row.className = `message ${role}`;
 
@@ -741,7 +798,9 @@
 
         const body = document.createElement("div");
         body.className = "content";
-        if (isError) {
+        if (rawHtml) {
+          body.innerHTML = rawHtml;
+        } else if (isError) {
           body.innerHTML = `<div class="error-text">${escapeHtml(content)}</div>`;
         } else {
           body.innerHTML = formatMarkdown(content);
@@ -797,13 +856,35 @@
       promptInput.style.height = "auto";
       scrollToBottom();
 
+      // 1. Check if the user is asking for a photo/image
+      const imgPrompt = extractImagePrompt(text);
+      if (imgPrompt) {
+        const seed = Math.floor(Math.random() * 999999);
+        const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imgPrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
+        const html = renderImageHTML(imgPrompt, imageUrl);
+        appendMessageDOM("assistant", "", false, html);
+        chat.messages.push({
+          role: "assistant",
+          type: "image",
+          prompt: imgPrompt,
+          url: imageUrl,
+          content: `[Generated photo: ${imgPrompt}]`
+        });
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+
+      // 2. Otherwise call xKiro Chat API
       const assistantRow = appendMessageDOM("assistant", "...");
       const contentEl = assistantRow.querySelector(".content");
       scrollToBottom();
 
       const apiMessages = [
         { role: "system", content: SYSTEM_PROMPT },
-        ...chat.messages.map((m) => ({ role: m.role, content: m.content })),
+        ...chat.messages
+          .filter((m) => m.type !== "image")
+          .map((m) => ({ role: m.role, content: m.content })),
       ];
 
       abortController = new AbortController();
@@ -874,7 +955,11 @@
             saveChats();
           }
         } else {
-          contentEl.innerHTML = `<div class="error-text">${escapeHtml(err.message)}</div>`;
+          const isNetwork = err.message && err.message.toLowerCase().includes("networkerror");
+          const msg = isNetwork
+            ? "NetworkError: Firefox blocked the direct request to api.xkiro.com (CORS or file:// restriction). Run a quick local server or proxy in the folder: python -m http.server 8000, then open http://localhost:8000/index-v2.html — or ask for a photo directly!"
+            : err.message;
+          contentEl.innerHTML = `<div class="error-text">${escapeHtml(msg)}</div>`;
         }
       } finally {
         abortController = null;
